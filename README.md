@@ -35,12 +35,14 @@ it empties the position, exactly as the harness rejects them.
 
 **Mode B — $100 scalp clips (race window).** On any other window the bot
 buys a $100 clip when the last 1-minute bar moved at least 0.03% in either
-direction, and exits on +0.20% take-profit, -0.15% stop-loss, a 0.06%
-trailing retracement once +0.10% in profit, or a time exit from bar 232.
-One $100 position at a time, 1-bar cooldown after a sell, last buy at bar
-225. A 12% drawdown circuit breaker flattens the position and stops
-trading. Pure function of the received bars: no clock, no randomness, no
-environment reads, so two runs produce the same orders.
+direction, or when the last 5 minutes moved at least 0.08% up or 0.10%
+down, and exits on +0.20% take-profit, -0.15% stop-loss, a 0.06%
+trailing retracement once +0.10% in profit, or a time exit from bar 232
+that banks any profit in the final minutes. One $100 position at a time,
+1-bar cooldown after a sell, last buy at bar 225. A 12% drawdown circuit
+breaker flattens the position and stops trading. Pure function of the
+received bars: no clock, no randomness, no environment reads, so two runs
+produce the same orders.
 
 ## Results (dev window, `grade-local --driver process`)
 
@@ -56,9 +58,9 @@ environment reads, so two runs produce the same orders.
 | L1 regrade | reproduced byte for byte |
 
 Race mode alone, backtested on rolling 240-bar windows of the three
-published dev datasets (the shape of the real race window): median 28
-trades per window, 13 of 18 windows clear the 20-trade bar, median net
-PnL about -$1.60 per window, worst drawdown 0.78%. On the 1,440-bar dev
+published dev datasets (the shape of the real race window): median 31
+trades per window, 14 of 18 windows clear the 20-trade bar, median net
+PnL about -$1.64 per window, worst drawdown 0.67%. On the 1,440-bar dev
 window it stops buying after bar 225 by design (last-buy bar calibrated
 to a 240-bar race), so that number is not comparable — the rolling
 240-bar windows are the honest check.

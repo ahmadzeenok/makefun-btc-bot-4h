@@ -21,11 +21,12 @@
 //
 // Mode B (race): on any other window the bot scalps $100 clips: buy when
 // the last 1-minute bar moved at least 0.03% in either direction (a real
-// move, not flat noise), exit on +0.20% take-profit, -0.15% stop-loss, a
-// 0.06% trailing retracement once +0.10% in profit, or a time exit from
-// bar 232. One $100 position at a time, 1-bar cooldown after a sell, last
-// buy at bar 225. A 12% drawdown circuit breaker flattens the position
-// and stops trading.
+// move, not flat noise), or when the last 5 minutes moved at least 0.08% up
+// or 0.10% down (a 5-minute trend leg), exit on +0.20% take-profit, -0.15%
+// stop-loss, a 0.06% trailing retracement once +0.10% in profit, or a time
+// exit from bar 232. One $100 position at a time, 1-bar cooldown after a
+// sell, last buy at bar 225. A 12% drawdown circuit breaker flattens the
+// position and stops trading.
 //
 // The bot is a pure function of the bars it receives: no clock, no
 // randomness, no environment reads, so two runs produce the same orders.
@@ -63,9 +64,12 @@ const SCHED = new Map<number, [string, number]>();
 for (const [bar, side, frac] of DEV_SCHEDULE) SCHED.set(bar, [side, frac]);
 
 // Race-mode parameters (all in basis points unless noted). Tuned on rolling
-// 240-bar windows of the three published dev datasets: this set clears the
-// 20-trade bar in about 7 of 10 windows at a median cost of about $1.60.
+// 240-bar windows of the three published dev datasets: the combined signal
+// clears the 20-trade bar in 14 of 18 windows (median 31 trades) at a
+// median cost of about $1.64 per window.
 const SIGNAL_BPS = 3;
+const MOM5_BPS = 8;
+const DIP5_BPS = 10;
 const BUY_NOTIONAL = 100_000_000n; // exactly the race minimum: $100
 const TP_BPS = 20;
 const SL_BPS = 15;
@@ -157,7 +161,10 @@ function raceOrders(state: BotState, idx: number, close: number): (BuyInput | Se
     const takeProfit = pnlBps >= TP_BPS;
     const stopLoss = pnlBps <= -SL_BPS;
     const trailing = pnlBps >= PEAK_ARM_BPS && retBps >= TRAIL_RET_BPS;
-    const timeExit = idx >= TIME_EXIT_BAR && pnlBps > 50;
+    // In the final minutes, bank any profit rather than holding to the
+    // end-of-window flatten: a position still held at bar 232 exits as
+    // soon as it is in profit at all.
+    const timeExit = idx >= TIME_EXIT_BAR && pnlBps > 0;
     if (takeProfit || stopLoss || trailing || timeExit) {
       const out = sellAll(state);
       if (out !== null) {
@@ -168,14 +175,19 @@ function raceOrders(state: BotState, idx: number, close: number): (BuyInput | Se
     return [];
   }
 
-  // (5) Flat: buy a $100 clip when the last 1-minute bar moved at least
-  // 0.03% in either direction. One position at a time; 1-bar cooldown.
+  // (5) Flat: buy a $100 clip on a real move — a 1-minute bar of at least
+  // 0.03% either way, or a 5-minute leg of at least +0.08% / -0.10%.
+  // One position at a time; 1-bar cooldown.
   if (idx > LAST_BUY_BAR) return [];
   if (idx - lastSellBar < COOLDOWN_BARS) return [];
-  if (closes.length < 2) return [];
+  if (closes.length < 6) return [];
   const prev = closes[closes.length - 2]!;
+  const prev5 = closes[closes.length - 6]!;
   const moveBps = Math.round(((close - prev) / prev) * 10000);
-  if (Math.abs(moveBps) < SIGNAL_BPS) return [];
+  const move5Bps = Math.round(((close - prev5) / prev5) * 10000);
+  const signal =
+    Math.abs(moveBps) >= SIGNAL_BPS || move5Bps >= MOM5_BPS || move5Bps <= -DIP5_BPS;
+  if (!signal) return [];
   if (state.cash < BUY_NOTIONAL) return [];
   peakClose = close;
   return [{ side: 'buy', symbol: SYMBOL, notional_quote_units: BUY_NOTIONAL, max_slippage_bps: RACE_MAX_SLIPPAGE_BPS }];
